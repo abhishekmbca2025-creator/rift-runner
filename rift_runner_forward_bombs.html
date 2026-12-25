@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RIFT RUNNER — Dimension Shift</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#070b18;color:#eaf4ff;font-family:system-ui,Arial;display:flex;justify-content:center;min-height:100vh}
+.wrap{width:min(100%,920px);padding:18px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(24px,5vw,38px);margin:4px 0;color:#7df9ff;letter-spacing:2px}.sub{color:#aab9d4;font-size:14px}
+.hud{display:flex;gap:10px;flex-wrap:wrap}.pill{background:#121d35;border:1px solid #294366;border-radius:12px;padding:8px 12px;font-weight:700}
+.gamebox{position:relative;margin-top:14px;border:1px solid #294366;border-radius:18px;overflow:hidden;background:#090f22;box-shadow:0 15px 50px #0009}
+canvas{display:block;width:100%;height:auto;touch-action:none}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;background:#05091acb;padding:22px}
+.panel{max-width:470px;background:#101a31eF;border:1px solid #3a5a80;border-radius:18px;padding:22px;box-shadow:0 12px 40px #0008}
+.panel h2{margin:0 0 8px;color:#7df9ff;font-size:28px}.panel p{line-height:1.5;color:#d3e0f4}
+button{border:0;border-radius:12px;padding:12px 18px;background:linear-gradient(90deg,#00d9ff,#8b5cff);color:#06101d;font-weight:900;font-size:16px;cursor:pointer}
+.controls{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+.hint{color:#aab9d4;font-size:13px}.shift{background:linear-gradient(90deg,#ffb347,#ff4fd8);min-width:150px}
+.mobile{display:none;gap:8px}.mobile button{padding:12px 16px;touch-action:none;user-select:none}
+@media(max-width:650px){.mobile{display:flex}.hint{max-width:100%}}
+</style>
+</head>
+<body><div class="wrap">
+<div class="top"><div><h1>RIFT RUNNER</h1><div class="sub">NEON JET EDITION · Seven colours. One futuristic fighter. Survive the rift.</div></div>
+<div class="hud"><div class="pill">LEVEL: <span id="level">1/10</span></div><div class="pill">SCORE: <span id="score">0</span></div><div class="pill">SHARDS: <span id="shards">0</span></div><div class="pill">WORLD: <span id="world" style="color:#ff4d5e">RED</span></div></div></div>
+<div class="gamebox"><canvas id="c" width="900" height="540"></canvas>
+<div class="overlay" id="overlay"><div class="panel"><h2>ENTER THE RIFT</h2><p>Pilot your new futuristic neon jet forward through the rift. Watch for <b>!</b> warnings: bombs fall from above in both worlds. A barrier is deadly only when its colour matches your jet. Press <b>SPACE</b> to cycle through 7 colours, each with its own short power, dodge the barriers, and collect glowing shards.</p><p><b>Arrow keys</b> or <b>W A S D</b> to fly · <b>SPACE</b> to change colour · hold <b>SHIFT</b> or BOOST to go fast</p><button id="start">START RUN</button></div></div>
+</div>
+<div class="controls"><div class="hint">Tip: A barrier is safe only when its colour doesn't match your current world. Shards count in either world.</div><button class="shift" id="shift">CHANGE COLOUR [SPACE]</button><button id="boost" style="touch-action:none;user-select:none;min-width:150px">⚡ BOOST [SHIFT]</button><div class="mobile"><button id="left">◀</button><button id="up">▲</button><button id="down">▼</button><button id="right">▶</button></div></div>
+</div>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d'),$=id=>document.getElementById(id);
+let running=false,over=false,score=0,shards=0,world=0,frame=0,speed=4,player={x:160,y:270},items=[],bombs=[],booms=[],keys={},dist=0;
+const colors=['#ff4d5e','#ff9f2e','#ffe93b','#48f27a','#38eaff','#5b7cff','#c45cff'],names=['RED','ORANGE','YELLOW','GREEN','CYAN','BLUE','VIOLET'];
+function reset(){score=0;shards=0;world=0;frame=0;speed=4;player.x=160;player.y=270;items=[];bombs=[];booms=[];keys={};dist=0;finishX=null;power=-1;pt=0;cd=[0,0,0,0,0,0,0];over=false;updateHud()}
+function updateHud(){$('score').textContent=score;$('shards').textContent=shards;$('level').textContent=level+'/10';$('world').textContent=names[world];$('world').style.color=colors[world]}
+function shift(){if(!running)return;world=(world+1)%7;activate();updateHud();flash=12}
+let level=1;const goal=()=>800+(level-1)*300;
+function drawGoal(){const q=Math.min(1,score/goal());ctx.fillStyle='#ffffff30';ctx.fillRect(300,14,300,12);ctx.fillStyle=colors[world];ctx.fillRect(300,14,300*q,12);ctx.fillStyle='#fff';ctx.font='bold 14px system-ui';ctx.fillText('TARGET '+Math.min(score,goal())+' / '+goal(),385,45)}
+function win(){running=false;const done=level,last=done===10;level=last?1:done+1;keys={};bombs=[];booms=[];let sparks=[],n=0;winSound(done);
+ (function party(){if(running)return;
+  if(n%14===0&&n<150){const x=player.x+Math.random()*260-130,y=Math.max(40,player.y-60-Math.random()*150),col=colors[Math.floor(Math.random()*7)];tone(90+Math.random()*60,0,.35,'square',.12);for(let i=0;i<40;i++){const a=i/40*6.283,v=1.5+Math.random()*3;sparks.push({x,y,dx:Math.cos(a)*v,dy:Math.sin(a)*v,col,life:50})}}
+  frame++;drawBg();ctx.fillStyle='#3a2a0566';ctx.fillRect(0,0,900,540);drawLine(finishX,player.y,n+1);drawPlayer();
+  for(const k of sparks){k.x+=k.dx;k.y+=k.dy;k.dy+=.05;k.life--;if(k.life>0){ctx.fillStyle=k.col;ctx.fillRect(k.x,k.y,4,4)}}
+  sparks=sparks.filter(k=>k.life>0);
+  ctx.fillStyle='#ffe93b';ctx.font='bold 46px system-ui';ctx.fillText(last?'ALL 10 LEVELS CLEAR!':'LEVEL '+done+' COMPLETE!',last?190:230,player.y<270?440:110);
+  if(++n<200)requestAnimationFrame(party);else{$('overlay').style.display='flex';$('overlay').innerHTML=`<div class="panel"><h2>YOU WIN!</h2><p>${last?'Aapne saare 10 level jeet liye!':`Level ${done} clear. Next target: <b>${goal()}</b>`}</p><button id="again">${last?'PLAY FROM LEVEL 1':'NEXT LEVEL'}</button></div>`;$('again').onclick=start}})()}
+let finishX=null;
+function drawBow(x,y,r){ctx.save();ctx.translate(x,y);ctx.rotate(r);ctx.lineWidth=3;ctx.strokeStyle='#ffd86b';ctx.shadowColor='#ff4fa0';ctx.shadowBlur=18;
+ const g=ctx.createLinearGradient(-60,-30,60,30);g.addColorStop(0,'#b3003c');g.addColorStop(.5,'#ff6fae');g.addColorStop(1,'#b3003c');ctx.fillStyle=g;
+ for(const d of [-1,1]){ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(d*34,62);ctx.lineTo(d*22,52);ctx.lineTo(d*10,66);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.moveTo(0,0);ctx.bezierCurveTo(d*30,-48,d*74,-30,d*56,0);ctx.bezierCurveTo(d*74,30,d*30,40,0,0);ctx.fill();ctx.stroke()}
+ ctx.beginPath();ctx.arc(0,0,13,0,7);ctx.fill();ctx.stroke();ctx.restore()}
+function drawLine(x,cut,t){ctx.save();
+ ctx.fillStyle='#ffd86b';for(const y of [14,511]){ctx.beginPath();ctx.arc(x,y,12,0,7);ctx.fill()}
+ const gap=Math.min(t*7,110),wave=Math.sin(t*.3)*Math.min(t*3,50),bend=Math.min(t*4,90);
+ for(const top of [true,false]){const a=top?14:511,b=top?cut-gap:cut+gap;if(top?b<=a:b>=a)continue;
+  for(const [w,col] of [[26,'#ffd86b'],[20,'#c4004a'],[9,'#ff4f8f'],[2,'#ffd1e3']]){ctx.lineWidth=w;ctx.strokeStyle=col;ctx.beginPath();ctx.moveTo(x,a);ctx.quadraticCurveTo(x+wave,(a+b)/2,x+bend,b);ctx.stroke()}}
+ ctx.restore();if(t<60)drawBow(x+t*3,150+t*t*.15,t*.08)}
+let ac=null;
+function tone(f,at,d,type='triangle',v=.18){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+at;o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d)}
+function winSound(n){[392,523,659,784].forEach((f,i)=>tone(f,i*.16,.25));[523,659,784,1047].forEach(f=>tone(f,.7,1.2,'sawtooth',.07));
+ if(window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance('बधाई हो! आपने लेवल '+n+' जीत लिया। सात करोड़ वाली जीत!');u.lang='hi-IN';u.rate=.95;setTimeout(()=>speechSynthesis.speak(u),1200)}}
+let flash=0,power=-1,pt=0,cd=[0,0,0,0,0,0,0];
+const powers=['BOMB PROOF','DOUBLE SCORE','SHARD MAGNET','BARRIER SHIELD','MINI JET','SLOW TIME','SCREEN CLEAR'];
+function activate(){power=-1;if(cd[world]>0)return;power=world;pt=world===6?60:240;cd[world]=720;if(world===6){items=items.filter(o=>o.kind==='shard');bombs=[]}}
+function drawPower(){ctx.font='bold 16px system-ui';ctx.fillStyle=colors[world];
+ ctx.fillText(power>=0?powers[power]+'  '+Math.ceil(pt/60)+'s':powers[world]+(cd[world]>0?'  recharging '+Math.ceil(cd[world]/60)+'s':'  ready'),20,55);
+ if(power===3||power===0){ctx.strokeStyle=colors[world];ctx.lineWidth=3;ctx.beginPath();ctx.arc(player.x,player.y,50,0,Math.PI*2);ctx.stroke()}}
+function spawn(){let lane=Math.floor(Math.random()*5);let isShard=Math.random()<.24;items.push({x:950,y:90+lane*90,kind:isShard?'shard':'wall',world:Math.random()<.45?world:Math.floor(Math.random()*7),w:isShard?20:Math.random()*45+35,h:isShard?20:72})}
+function drawBg(){
+ const q=score/goal();ctx.fillStyle=q<.33?'#080d20':q<.66?'#2a0b38':'#06332f';ctx.fillRect(0,0,900,540);
+ ctx.fillStyle='#8fa8d8';
+ for(let i=0;i<60;i++){let x=900-((i*157+dist*(i%3+1)*.25)%900);ctx.fillRect(x,(i*89)%430,i%3+1,i%3+1)}
+ ctx.fillStyle='#101d3d';
+ for(let i=0;i<14;i++){let x=((i*80-dist*.5)%1120+1120)%1120-100,h=40+(i*47)%90;ctx.fillRect(x,525-h,55,h)}
+ ctx.strokeStyle=colors[world];ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(0,525);ctx.lineTo(900,525);ctx.stroke();
+ ctx.lineWidth=1;for(let x=-(dist%60);x<900;x+=60){ctx.beginPath();ctx.moveTo(x,525);ctx.lineTo(x-20,540);ctx.stroke()}
+ ctx.fillStyle='#dceaff';ctx.font='14px system-ui';ctx.fillText('RIFT SECTOR  '+String(Math.floor(score/100)+1).padStart(2,'0'),20,30);
+}
+function dropBomb(){let x=Math.max(30,Math.min(870,player.x+Math.random()*360-120));bombs.push({x,y:-20,vy:1.5,wait:40})}
+function drawBombs(){for(const b of bombs){
+ if(b.wait>0){ctx.fillStyle='#ffb347';ctx.font='bold 26px system-ui';if(b.wait%10<6)ctx.fillText('!',b.x-4,28);continue}
+ ctx.save();ctx.translate(b.x,b.y);ctx.shadowBlur=18;ctx.shadowColor='#ff7a2f';
+ ctx.fillStyle='#ff7a2f';ctx.fillRect(-8,-20,16,7);
+ ctx.fillStyle='#39455f';ctx.strokeStyle='#ffb347';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(0,0,10,16,0,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.restore()}}
+function drawBooms(){for(const e of booms){e.t++;ctx.globalAlpha=Math.max(0,1-e.t/30);for(const [r,col] of [[3,'#ff4f2f'],[2,'#ffb347'],[1,'#fff3b0']]){ctx.fillStyle=col;ctx.beginPath();ctx.arc(e.x,e.y,r*(6+e.t),0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1}booms=booms.filter(e=>e.t<30)}
+function drawPlayer(){
+ ctx.save();ctx.translate(player.x,player.y);ctx.rotate(Math.PI/2);if(power===4)ctx.scale(.6,.6);
+ const neon=colors[world];
+ // Animated twin engine exhaust
+ const pulse=10+Math.sin(frame*.45)*5;
+ ctx.shadowBlur=22;ctx.shadowColor=neon;
+ const flame=ctx.createLinearGradient(0,8,0,38);
+ flame.addColorStop(0,'#ffffff');flame.addColorStop(.35,neon);flame.addColorStop(1,'transparent');
+ ctx.fillStyle=flame;
+ for(const ex of [-10,10]){ctx.beginPath();ctx.moveTo(ex-4,9);ctx.lineTo(ex+4,9);ctx.lineTo(ex+2, pulse+24);ctx.lineTo(ex-2,pulse+24);ctx.closePath();ctx.fill()}
+ // Sleek futuristic aircraft body
+ const body=ctx.createLinearGradient(-18,0,18,0);
+ body.addColorStop(0,neon);body.addColorStop(.35,'#ffffff');body.addColorStop(.6,neon);body.addColorStop(1,neon);
+ ctx.fillStyle=body;ctx.strokeStyle='#ffffff';ctx.lineWidth=2;
+ // Main swept wings
+ ctx.beginPath();ctx.moveTo(0,-27);ctx.lineTo(13,-5);ctx.lineTo(43,15);ctx.lineTo(39,22);ctx.lineTo(8,13);ctx.lineTo(5,25);ctx.lineTo(-5,25);ctx.lineTo(-8,13);ctx.lineTo(-39,22);ctx.lineTo(-43,15);ctx.lineTo(-13,-5);ctx.closePath();ctx.fill();ctx.stroke();
+ // Tail fins
+ ctx.fillStyle=neon;ctx.beginPath();ctx.moveTo(-7,10);ctx.lineTo(-19,25);ctx.lineTo(-8,22);ctx.lineTo(0,15);ctx.lineTo(8,22);ctx.lineTo(19,25);ctx.lineTo(7,10);ctx.closePath();ctx.fill();ctx.stroke();
+ // Nose and fuselage
+ ctx.fillStyle=body;ctx.beginPath();ctx.moveTo(0,-38);ctx.quadraticCurveTo(8,-20,7,12);ctx.lineTo(4,25);ctx.lineTo(-4,25);ctx.lineTo(-7,12);ctx.quadraticCurveTo(-8,-20,0,-38);ctx.fill();ctx.stroke();
+ // Glass cockpit
+ ctx.fillStyle='#123d67';ctx.strokeStyle='#baf8ff';ctx.lineWidth=1.5;
+ ctx.beginPath();ctx.ellipse(0,-13,5,10,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+ // Wing lights
+ ctx.fillStyle='#fff';ctx.shadowBlur=14;ctx.shadowColor=neon;
+ for(const lx of [-34,34]){ctx.beginPath();ctx.arc(lx,16,2.5,0,Math.PI*2);ctx.fill()}
+ ctx.restore()
+}
+function drawItems(){for(const o of items){ctx.save();ctx.translate(o.x,o.y);if(o.kind==='shard'){ctx.shadowBlur=20;ctx.shadowColor='#ffe66d';ctx.fillStyle='#ffe66d';ctx.rotate(Math.PI/4);ctx.fillRect(-10,-10,20,20);ctx.fillStyle='#fff';ctx.fillRect(-3,-3,6,6)}else{ctx.globalAlpha=o.world===world?1:.22;ctx.shadowBlur=o.world===world?20:0;ctx.shadowColor=colors[o.world];ctx.fillStyle=colors[o.world];ctx.fillRect(-o.w/2,-o.h/2,o.w,o.h);ctx.fillStyle='#fff';ctx.globalAlpha=.35;ctx.fillRect(-o.w/2+6,-o.h/2+5,o.w-12,4)}ctx.restore()}}
+function end(){running=false;over=true;$('overlay').style.display='flex';$('overlay').innerHTML=`<div class="panel"><h2>RIFT COLLAPSE</h2><p>Your run score: <b>${score}</b><br>Shards collected: <b>${shards}</b></p><p>${score>1200?'Legendary pilot!':score>500?'Nice flying!':'Keep practising — the rift is tricky.'}</p><button id="again">PLAY AGAIN</button></div>`;$('again').onclick=start}
+function crash(){running=false;booms.push({x:player.x,y:player.y,t:0});let n=0;(function anim(){if(running)return;drawBg();drawItems();drawBooms();if(++n<32)requestAnimationFrame(anim);else end()})();over=true}
+function loop(){if(!running)return;frame++;score+=power===1?2:1;cd=cd.map(t=>Math.max(0,t-1));if(power>=0&&--pt<=0)power=-1;const m=(power===5?.45:1)*(keys.boost?1.8:1),z=power===4?.6:1;speed=3.2+level*.55+Math.min(1.5,score/2000);const t=keys.boost?1.8:1;if(keys.boost)score+=2;dist+=speed*t;
+ if(keys.left)player.x-=6;if(keys.right)player.x+=6;if(keys.up)player.y-=6;if(keys.down)player.y+=6;clamp();
+ if(finishX===null&&frame%(80-level*5)===0)spawn();
+ if(finishX===null&&level>1&&frame>100&&frame%(170-level*11)===0)dropBomb();
+ items.forEach(o=>{o.x-=(speed+(o.kind==='shard'?0:1))*m;if(power===2&&o.kind==='shard'){o.x+=(player.x-o.x)*.08;o.y+=(player.y-o.y)*.08}});items=items.filter(o=>o.x>-60);
+ for(const b of bombs){if(b.wait>0){b.wait--;continue}b.vy+=.12*m;b.y+=b.vy*m;if(b.y>512){booms.push({x:b.x,y:515,t:0});b.dead=true}}
+ bombs=bombs.filter(b=>!b.dead);
+ drawBg();drawItems();drawBombs();drawPlayer();drawBooms();drawPower();
+ if(power!==0&&bombs.some(b=>b.wait<=0&&Math.abs(b.x-player.x)<40*z&&Math.abs(b.y-player.y)<34*z)){crash();return}
+ for(let i=items.length-1;i>=0;i--){let o=items[i],s=o.kind==='shard';if(Math.abs(o.x-player.x)<(s?40:o.w/2+28*z)&&Math.abs(o.y-player.y)<(s?32:o.h/2+18*z)){if(s){shards++;score+=power===1?200:100;items.splice(i,1)}else if(o.world===world&&power!==3){crash();return}}}
+ if(flash>0){ctx.fillStyle=colors[world];ctx.globalAlpha=flash/35;ctx.fillRect(0,0,900,540);ctx.globalAlpha=1;flash--}
+ drawGoal();updateHud();if(finishX===null){if(score>=goal()){finishX=960;items=[];bombs=[]}}else{finishX-=speed;drawLine(finishX,player.y,0);if(finishX<=player.x+40){win();return}}requestAnimationFrame(loop)}
+function start(){if(running)return;const A=window.AudioContext||window.webkitAudioContext;if(A){ac=ac||new A();ac.resume()}if(window.speechSynthesis)speechSynthesis.cancel();reset();$('overlay').style.display='none';running=true;loop()}
+function clamp(){player.x=Math.max(50,Math.min(850,player.x));player.y=Math.max(40,Math.min(490,player.y))}
+$('start').onclick=start;$('shift').onclick=shift;
+for(const k of ['left','right','up','down','boost']){const b=$(k);b.onpointerdown=e=>{e.preventDefault();keys[k]=true};b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[k]=false}
+const map={shift:'boost',arrowleft:'left',a:'left',arrowright:'right',d:'right',arrowup:'up',w:'up',arrowdown:'down',s:'down'};
+document.addEventListener('keydown',e=>{const k=map[e.key.toLowerCase()];if(k){e.preventDefault();keys[k]=true}if(e.code==='Space'){e.preventDefault();if(!e.repeat)shift()}if(e.key==='Enter'&&!running&&!booms.length)start()});
+document.addEventListener('keyup',e=>{const k=map[e.key.toLowerCase()];if(k)keys[k]=false});
+window.addEventListener('blur',()=>keys={});
+let dragging=false;c.addEventListener('pointerdown',e=>{dragging=true;moveTo(e)});c.addEventListener('pointermove',e=>{if(dragging)moveTo(e)});window.addEventListener('pointerup',()=>dragging=false);window.addEventListener('pointercancel',()=>dragging=false);
+function moveTo(e){if(!running)return;let r=c.getBoundingClientRect();player.x=(e.clientX-r.left)/r.width*900;player.y=(e.clientY-r.top)/r.height*540;clamp()}
+drawBg();drawPlayer();
+</script></body></html>
